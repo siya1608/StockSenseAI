@@ -16,6 +16,11 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, options);
   if (!res.ok) {
+    if (res.status === 405) {
+      throw new Error(
+        "Backend API is not reachable at this URL (HTTP 405). If you deployed the frontend to Vercel, set VITE_API_BASE_URL to your FastAPI backend URL, or run locally at http://localhost:5173/."
+      );
+    }
     let detail = `Request failed (${res.status})`;
     try {
       const err = await res.json();

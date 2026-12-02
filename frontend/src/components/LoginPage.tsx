@@ -42,18 +42,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       const res = await api.login("demo@stocksense.ai", "password123");
       onSuccess(res.token, res.user);
-    } catch {
-      try {
-        const res = await api.register(
-          "Demo Researcher",
-          "demo@stocksense.ai",
-          "password123"
-        );
-        onSuccess(res.token, res.user);
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Demo sign-in failed."
-        );
+    } catch (loginErr) {
+      const msg = loginErr instanceof Error ? loginErr.message : "";
+      if (msg.includes("405") || msg.includes("Backend API")) {
+        setError(msg);
+      } else {
+        try {
+          const res = await api.register(
+            "Demo Researcher",
+            "demo@stocksense.ai",
+            "password123"
+          );
+          onSuccess(res.token, res.user);
+        } catch (regErr) {
+          setError(
+            regErr instanceof Error ? regErr.message : "Demo sign-in failed."
+          );
+        }
       }
     } finally {
       setLoading(false);
