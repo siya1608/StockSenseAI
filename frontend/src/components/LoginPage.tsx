@@ -36,6 +36,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
+  const handleQuickDemoLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await api.login("demo@stocksense.ai", "password123");
+      onSuccess(res.token, res.user);
+    } catch {
+      try {
+        const res = await api.register(
+          "Demo Researcher",
+          "demo@stocksense.ai",
+          "password123"
+        );
+        onSuccess(res.token, res.user);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Demo sign-in failed."
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#050706] text-[#F4F7F5]">
       {/* Diagonal geometric dark facet */}
@@ -227,6 +251,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <ArrowRight className="h-4 w-4 text-[#22FF66]" />
               </button>
             </form>
+
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleQuickDemoLogin}
+                className="btn-cyber-ghost w-full py-2.5 font-mono text-xs uppercase tracking-wider"
+              >
+                Quick Demo Sign-In (1-Click)
+              </button>
+            </div>
           </div>
         </div>
       </main>

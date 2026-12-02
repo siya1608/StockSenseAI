@@ -19,7 +19,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     let detail = `Request failed (${res.status})`;
     try {
       const err = await res.json();
-      if (err?.detail) detail = err.detail;
+      if (typeof err?.detail === "string") {
+        detail = err.detail;
+      } else if (Array.isArray(err?.detail) && err.detail.length > 0) {
+        detail = err.detail
+          .map((d: { msg?: string }) => d?.msg || "Invalid input")
+          .join(", ");
+      }
     } catch {
       // ignore non-json error
     }
