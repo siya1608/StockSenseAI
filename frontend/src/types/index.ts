@@ -173,6 +173,7 @@ export interface HealthStatus {
   status: string;
   app: string;
   gemini_configured: boolean;
+  groq_configured?: boolean;
   indian_stock_api_configured: boolean;
   database_backend: string;
   finnhub_configured: boolean;

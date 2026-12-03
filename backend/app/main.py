@@ -50,6 +50,7 @@ def health_check():
         "status": "ok",
         "app": settings.app_name,
         "gemini_configured": bool(settings.gemini_api_key.strip()),
+        "groq_configured": bool(settings.effective_groq_key),
         "indian_stock_api_configured": bool(settings.indian_stock_api_key.strip()),
         "database_backend": "postgresql" if settings.database_url.strip() else "sqlite",
         "finnhub_configured": bool(settings.finnhub_api_key.strip()),

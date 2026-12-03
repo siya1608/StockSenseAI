@@ -30,8 +30,8 @@ def generate_advisor_signal(
         missing_pieces.append("ML horizon predictions (1D/5D/10D)")
     if market.technicals.rsi_14 is None or market.technicals.macd is None:
         missing_pieces.append("core technical indicators (RSI/MACD)")
-    if not settings.gemini_api_key.strip():
-        missing_pieces.append("GEMINI_API_KEY configuration")
+    if not settings.gemini_api_key.strip() and not settings.effective_groq_key:
+        missing_pieces.append("GEMINI_API_KEY or GROQ_STOCK_API_KEY configuration")
 
     if missing_pieces:
         return AdvisorResponse(
@@ -95,43 +95,68 @@ def generate_advisor_signal(
         f"EVIDENCE JSON:\n{json.dumps(evidence_payload, indent=2)}"
     )
 
-    try:
-        from google import genai
-        from google.genai import types
+    parsed = None
+    llm_used = ""
+    last_err = ""
 
-        client = genai.Client(api_key=settings.gemini_api_key.strip())
-        response = client.models.generate_content(
-            model=settings.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=_GeminiAdvisorSchema,
-                temperature=0.1,
-            ),
-        )
-        parsed = _GeminiAdvisorSchema.model_validate_json(response.text)
+    if settings.gemini_api_key.strip():
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=settings.gemini_api_key.strip())
+            response = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=_GeminiAdvisorSchema,
+                    temperature=0.1,
+                ),
+            )
+            parsed = _GeminiAdvisorSchema.model_validate_json(response.text)
+            llm_used = settings.gemini_model
+        except Exception as exc:
+            last_err = str(exc)[:180]
+
+    if parsed is None and settings.effective_groq_key:
+        try:
+            from app.services.groq_client import call_groq_json
+
+            groq_prompt = (
+                prompt
+                + '\n\nReturn JSON with exact keys: {"signal": "BUY"|"HOLD"|"SELL"|"INSUFFICIENT DATA", '
+                '"summary": string, "bullish_factors": string[], "bearish_factors": string[], "risks": string[]}'
+            )
+            raw = call_groq_json(groq_prompt, max_tokens=1200)
+            parsed = _GeminiAdvisorSchema.model_validate(raw)
+            llm_used = f"Groq ({settings.groq_model})"
+        except Exception as exc:
+            last_err = str(exc)[:180]
+
+    if parsed is not None:
         return AdvisorResponse(
             ticker=market.ticker,
             is_demo=market.is_demo,
             signal=parsed.signal,
             evidence_status="Complete (ML + Technicals + FinBERT Sentiment)",
-            llm_used=settings.gemini_model,
+            llm_used=llm_used,
             summary=parsed.summary,
             bullish_factors=parsed.bullish_factors,
             bearish_factors=parsed.bearish_factors,
             risks=parsed.risks,
             disclaimer="AI-synthesized research signal for decision support only. Not financial advice.",
         )
-    except Exception as exc:
-        return AdvisorResponse(
-            ticker=market.ticker,
-            is_demo=market.is_demo,
-            signal="INSUFFICIENT DATA",
-            evidence_status=f"Gemini API call failed: {str(exc)[:180]}",
-            llm_used=settings.gemini_model,
-            summary="Unable to synthesize AI research signal due to an LLM service error.",
-            bullish_factors=[],
-            bearish_factors=[],
-            risks=["Verify GEMINI_API_KEY validity and network connectivity."],
-            disclaimer="Research & decision-support only. Not investment advice.",
-        )
+
+    return AdvisorResponse(
+        ticker=market.ticker,
+        is_demo=market.is_demo,
+        signal="INSUFFICIENT DATA",
+        evidence_status=f"LLM service error: {last_err or 'Unavailable'}",
+        llm_used="None",
+        summary="Unable to synthesize AI research signal due to an LLM service error.",
+        bullish_factors=[],
+        bearish_factors=[],
+        risks=["Verify GEMINI_API_KEY / GROQ_STOCK_API_KEY validity and network connectivity."],
+        disclaimer="Research & decision-support only. Not investment advice.",
+    )

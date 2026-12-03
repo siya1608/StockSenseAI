@@ -209,10 +209,10 @@ def answer_rag_question(
             )
             context_blocks.append(f"[Source: {fname}, Page {page}]\n{text}")
 
-    if not settings.gemini_api_key.strip():
+    if not settings.gemini_api_key.strip() and not settings.effective_groq_key:
         return RagChatResponse(
             answer=(
-                "GEMINI_API_KEY is not configured in backend/.env. "
+                "GEMINI_API_KEY or GROQ_STOCK_API_KEY is not configured in backend/.env. "
                 + (
                     f"Retrieved {len(citations)} relevant document passage(s) below."
                     if citations
@@ -220,7 +220,7 @@ def answer_rag_question(
                 )
             ),
             answer_type="INSUFFICIENT_EVIDENCE",
-            llm_used="None (GEMINI_API_KEY missing)",
+            llm_used="None (API key missing)",
             citations=citations,
         )
 
@@ -242,33 +242,57 @@ def answer_rag_question(
         f"USER_QUESTION:\n{question}"
     )
 
-    try:
-        from google import genai
-        from google.genai import types
+    parsed = None
+    llm_used = ""
+    last_err = ""
 
-        client = genai.Client(api_key=settings.gemini_api_key.strip())
-        response = client.models.generate_content(
-            model=settings.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=_GeminiRagSchema,
-                temperature=0.1,
-            ),
-        )
-        parsed = _GeminiRagSchema.model_validate_json(response.text)
-        # Only attach citations if answer is document-backed
+    if settings.gemini_api_key.strip():
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=settings.gemini_api_key.strip())
+            response = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=_GeminiRagSchema,
+                    temperature=0.1,
+                ),
+            )
+            parsed = _GeminiRagSchema.model_validate_json(response.text)
+            llm_used = settings.gemini_model
+        except Exception as exc:
+            last_err = str(exc)[:180]
+
+    if parsed is None and settings.effective_groq_key:
+        try:
+            from app.services.groq_client import call_groq_json
+
+            groq_prompt = (
+                prompt
+                + '\n\nReturn JSON with exact keys: {"answer": string, '
+                '"answer_type": "DOCUMENT_BACKED"|"GENERAL_EXPLANATION"|"INSUFFICIENT_EVIDENCE"}'
+            )
+            raw = call_groq_json(groq_prompt, max_tokens=1200)
+            parsed = _GeminiRagSchema.model_validate(raw)
+            llm_used = f"Groq ({settings.groq_model})"
+        except Exception as exc:
+            last_err = str(exc)[:180]
+
+    if parsed is not None:
         out_citations = citations if parsed.answer_type == "DOCUMENT_BACKED" else []
         return RagChatResponse(
             answer=parsed.answer,
             answer_type=parsed.answer_type,
-            llm_used=settings.gemini_model,
+            llm_used=llm_used,
             citations=out_citations,
         )
-    except Exception as exc:
-        return RagChatResponse(
-            answer=f"Gemini API error during RAG generation: {str(exc)[:180]}",
-            answer_type="INSUFFICIENT_EVIDENCE",
-            llm_used=settings.gemini_model,
-            citations=citations,
-        )
+
+    return RagChatResponse(
+        answer=f"LLM error during RAG generation: {last_err or 'Unavailable'}",
+        answer_type="INSUFFICIENT_EVIDENCE",
+        llm_used="None",
+        citations=citations,
+    )

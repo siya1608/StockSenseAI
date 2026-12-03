@@ -14,5 +14,7 @@ services:
         sync: false
       - key: INDIAN_STOCK_API_KEY
         sync: false
+      - key: GROQ_STOCK_API_KEY
+        sync: false
       - key: CORS_ORIGINS
         value: https://your-vercel-domain.vercel.app

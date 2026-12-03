@@ -111,6 +111,10 @@ export const ProfileStatusModal: React.FC<ProfileStatusModalProps> = ({
             label="Gemini AI Advisor & RAG (GEMINI_API_KEY)"
             active={Boolean(health?.gemini_configured)}
           />
+          <StatusRow
+            label="Groq AI Engine (GROQ_STOCK_API_KEY)"
+            active={Boolean(health?.groq_configured)}
+          />
           <div className="flex items-center justify-between border border-white/10 bg-[#070B09] px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 text-[#C9D6CE]">
               <Database className="h-3.5 w-3.5 text-[#1CE85C]" />
