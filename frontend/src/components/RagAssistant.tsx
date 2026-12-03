@@ -2,16 +2,19 @@ import React, { useEffect, useState } from "react";
 import {
   FileText,
   MessageSquare,
+  RotateCcw,
   Send,
   Trash2,
   Upload,
 } from "lucide-react";
 import { api } from "../services/api";
 import type { DocumentInfo, RagChatResponse } from "../types";
+import { ConfirmModal } from "./ConfirmModal";
 
 interface RagAssistantProps {
   activeTicker: string;
   companyName: string;
+  onNotify: (type: "success" | "error" | "info", text: string) => void;
 }
 
 interface ChatMessage {
@@ -23,6 +26,7 @@ interface ChatMessage {
 export const RagAssistant: React.FC<RagAssistantProps> = ({
   activeTicker,
   companyName,
+  onNotify,
 }) => {
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -31,6 +35,11 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<DocumentInfo | null>(
+    null
+  );
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
 
   const loadDocs = async () => {
     try {
@@ -51,22 +60,32 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
     setUploading(true);
     setUploadError(null);
     try {
-      await api.uploadDocument(file, activeTicker);
+      const uploaded = await api.uploadDocument(file, activeTicker);
       await loadDocs();
+      onNotify("success", `Uploaded "${uploaded.filename}" (${uploaded.page_count} pages indexed).`);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setUploadError(msg);
+      onNotify("error", msg);
     } finally {
       setUploading(false);
       e.target.value = "";
     }
   };
 
-  const handleDelete = async (docId: string) => {
+  const confirmAndDeleteDoc = async () => {
+    if (!confirmDeleteDoc) return;
+    const target = confirmDeleteDoc;
+    setConfirmDeleteDoc(null);
     try {
-      await api.deleteDocument(docId);
-      setDocuments((prev) => prev.filter((d) => d.doc_id !== docId));
-    } catch {
-      // ignore
+      await api.deleteDocument(target.doc_id);
+      setDocuments((prev) => prev.filter((d) => d.doc_id !== target.doc_id));
+      onNotify("info", `Removed "${target.filename}".`);
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "Failed to delete document."
+      );
     }
   };
 
@@ -85,13 +104,10 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
         { role: "assistant", text: res.answer, meta: res },
       ]);
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: err instanceof Error ? err.message : "Unable to answer right now.",
-        },
-      ]);
+      const msg =
+        err instanceof Error ? err.message : "Unable to answer right now.";
+      setMessages((prev) => [...prev, { role: "assistant", text: msg }]);
+      onNotify("error", msg);
     } finally {
       setAsking(false);
     }
@@ -109,18 +125,18 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
   ];
 
   return (
-    <section id="ask-ai" className="glass-panel p-6">
+    <section id="ask-ai" className="glass-panel p-5 sm:p-6">
       <div className="border-b border-white/10 pb-4">
-        <div className="font-mono text-xs italic text-[#22FF66]">
-          [ 04. ask.ai ]
+        <div className="font-mono text-xs text-[#22FF66]">
+          [ 04. ask.ai · langchain + chromadb + gemini ]
         </div>
-        <h2 className="mt-1 font-display text-2xl font-bold uppercase italic text-white">
+        <h2 className="mt-1 font-display text-2xl font-bold uppercase text-white">
           Ask AI
         </h2>
         <p className="mt-1 text-xs text-[#9AA89F]">
-          Ask any question about <span className="text-white">{companyName}</span>{" "}
+          Ask questions about <span className="text-white">{companyName}</span>{" "}
           or upload its annual/quarterly PDF report to get answers backed by
-          official documents.
+          official filings.
         </p>
       </div>
 
@@ -182,7 +198,7 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDelete(doc.doc_id)}
+                    onClick={() => setConfirmDeleteDoc(doc)}
                     className="shrink-0 p-1 text-[#7D8C82] hover:text-[#FF4D5A]"
                     title="Remove report"
                   >
@@ -196,9 +212,21 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
 
         {/* Right: Simple Chat */}
         <div className="flex flex-col border border-white/10 bg-[#080C0A] p-4 lg:col-span-8">
-          <div className="flex items-center gap-2 border-b border-white/10 pb-3 font-mono text-xs uppercase tracking-wider text-white">
-            <MessageSquare className="h-4 w-4 text-[#22FF66]" />
-            Chat with StockSense AI
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-white">
+              <MessageSquare className="h-4 w-4 text-[#22FF66]" />
+              Chat with StockSense AI
+            </div>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearChat(true)}
+                className="flex items-center gap-1 font-mono text-[11px] text-[#8B9A90] transition hover:text-white"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Clear
+              </button>
+            )}
           </div>
 
           <div
@@ -304,6 +332,28 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
           </form>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(confirmDeleteDoc)}
+        title="Delete Uploaded Report?"
+        message={`Remove "${confirmDeleteDoc?.filename}" from the RAG knowledge base? This cannot be undone.`}
+        confirmLabel="Delete Report"
+        onConfirm={confirmAndDeleteDoc}
+        onCancel={() => setConfirmDeleteDoc(null)}
+      />
+
+      <ConfirmModal
+        open={confirmClearChat}
+        title="Clear Chat History?"
+        message="Clear all messages in this Ask AI conversation?"
+        confirmLabel="Clear Chat"
+        onConfirm={() => {
+          setMessages([]);
+          setConfirmClearChat(false);
+          onNotify("info", "Chat history cleared.");
+        }}
+        onCancel={() => setConfirmClearChat(false)}
+      />
     </section>
   );
 };

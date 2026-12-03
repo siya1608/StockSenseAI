@@ -1,31 +1,29 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { AdvisorPanel } from "./components/AdvisorPanel";
+import { ConfirmModal } from "./components/ConfirmModal";
 import { FAMILIAR_COMPANIES, HeroSearch } from "./components/HeroSearch";
+import { LiveDashboard } from "./components/LiveDashboard";
 import { LoginPage } from "./components/LoginPage";
 import { MarketIntelligence } from "./components/MarketIntelligence";
 import { Navbar } from "./components/Navbar";
 import { PredictionPanel } from "./components/PredictionPanel";
+import { ProfileStatusModal } from "./components/ProfileStatusModal";
 import { RagAssistant } from "./components/RagAssistant";
 import { SlidesView } from "./components/SlidesView";
+import { ToastBanner, type ToastMessage } from "./components/ToastBanner";
 import { api } from "./services/api";
 import type {
   AdvisorResponse,
   CompanyOption,
+  DashboardResponse,
+  HealthStatus,
   MarketIntelligenceResponse,
   PredictionResponse,
   User,
 } from "./types";
 
 const TOKEN_KEY = "stocksense_auth_token";
-const WATCHLIST_KEY = "stocksense_watchlist";
-
-const DEFAULT_WATCHLIST: CompanyOption[] = [
-  { name: "Apple", ticker: "AAPL", market: "US" },
-  { name: "Reliance", ticker: "RELIANCE.NS", market: "India" },
-  { name: "NVIDIA", ticker: "NVDA", market: "US" },
-  { name: "TCS", ticker: "TCS.NS", market: "India" },
-];
 
 export default function App() {
   const [token, setToken] = useState<string | null>(() =>
@@ -36,17 +34,18 @@ export default function App() {
     () => Boolean(localStorage.getItem(TOKEN_KEY))
   );
   const [showSlides, setShowSlides] = useState<boolean>(false);
+  const [showProfile, setShowProfile] = useState<boolean>(false);
 
-  const [watchlist, setWatchlist] = useState<CompanyOption[]>(() => {
-    try {
-      const saved = localStorage.getItem(WATCHLIST_KEY);
-      return saved ? (JSON.parse(saved) as CompanyOption[]) : DEFAULT_WATCHLIST;
-    } catch {
-      return DEFAULT_WATCHLIST;
-    }
-  });
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState<boolean>(false);
+  const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
 
-  const [activeTicker, setActiveTicker] = useState<string>("AAPL");
+  const [watchlist, setWatchlist] = useState<CompanyOption[]>([]);
+  const [confirmRemoveItem, setConfirmRemoveItem] =
+    useState<CompanyOption | null>(null);
+
+  const [activeTicker, setActiveTicker] = useState<string>("RELIANCE.NS");
   const [demoMode, setDemoMode] = useState<boolean>(false);
 
   const [market, setMarket] = useState<MarketIntelligenceResponse | null>(null);
@@ -57,10 +56,20 @@ export default function App() {
   const [predictLoading, setPredictLoading] = useState<boolean>(false);
   const [advisorLoading, setAdvisorLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const notify = useCallback(
+    (type: "success" | "error" | "info", text: string) => {
+      setToast({ id: Date.now(), type, text });
+    },
+    []
+  );
 
   useEffect(() => {
-    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
-  }, [watchlist]);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   useEffect(() => {
     if (!token) {
@@ -77,6 +86,29 @@ export default function App() {
       })
       .finally(() => setAuthChecking(false));
   }, [token]);
+
+  const loadDashboard = useCallback(
+    async (useDemo: boolean, showToast = false) => {
+      setDashboardLoading(true);
+      try {
+        const res = await api.getDashboard(useDemo);
+        setDashboard(res);
+        if (showToast) {
+          notify("success", "Market dashboard refreshed.");
+        }
+      } catch (err) {
+        if (showToast) {
+          notify(
+            "error",
+            err instanceof Error ? err.message : "Failed to refresh dashboard."
+          );
+        }
+      } finally {
+        setDashboardLoading(false);
+      }
+    },
+    [notify]
+  );
 
   const loadStock = useCallback(async (ticker: string, useDemo: boolean) => {
     const clean = ticker.trim().toUpperCase();
@@ -110,15 +142,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) {
-      loadStock("AAPL", false);
-    }
-  }, [user, loadStock]);
+    if (!user || !token) return;
+    api.health().then(setHealth).catch(() => setHealth(null));
+    api
+      .getWatchlist(token)
+      .then(setWatchlist)
+      .catch(() => setWatchlist([]));
+    loadDashboard(demoMode, false);
+    loadStock("RELIANCE.NS", demoMode);
+  }, [user, token, demoMode, loadDashboard, loadStock]);
+
+  // Sensible 60s dashboard polling to respect Infoway rate limits
+  useEffect(() => {
+    if (!user || !autoRefresh) return;
+    const interval = setInterval(() => {
+      loadDashboard(demoMode, false);
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [user, autoRefresh, demoMode, loadDashboard]);
 
   const handleAuthSuccess = (newToken: string, loggedUser: User) => {
     localStorage.setItem(TOKEN_KEY, newToken);
     setToken(newToken);
     setUser(loggedUser);
+    notify("success", `Welcome back, ${loggedUser.name}.`);
   };
 
   const handleLogout = async () => {
@@ -133,32 +180,81 @@ export default function App() {
     setToken(null);
     setUser(null);
     setShowSlides(false);
+    setShowProfile(false);
   };
 
   const handleToggleDemo = () => {
     const nextDemo = !demoMode;
     setDemoMode(nextDemo);
-    loadStock(activeTicker, nextDemo);
+    notify(
+      "info",
+      nextDemo ? "Switched to Demo Sample Data." : "Switched to Live Market Data."
+    );
   };
 
   const inWatchlist = watchlist.some((w) => w.ticker === activeTicker);
 
-  const handleToggleWatchlist = () => {
+  const handleToggleWatchlist = async () => {
+    if (!token) return;
     if (inWatchlist) {
-      setWatchlist((prev) => prev.filter((w) => w.ticker !== activeTicker));
-    } else {
-      const known = FAMILIAR_COMPANIES.find((c) => c.ticker === activeTicker);
-      const item: CompanyOption = known || {
-        name: market?.company_name || activeTicker,
-        ticker: activeTicker,
-        market: activeTicker.endsWith(".NS") ? "India" : "US",
-      };
-      setWatchlist((prev) => [item, ...prev]);
+      const target = watchlist.find((w) => w.ticker === activeTicker);
+      if (target) setConfirmRemoveItem(target);
+      return;
+    }
+
+    const known = FAMILIAR_COMPANIES.find((c) => c.ticker === activeTicker);
+    const item: CompanyOption = {
+      ticker: activeTicker,
+      name: known?.name || market?.company_name || activeTicker,
+      market: known?.market || (activeTicker.endsWith(".NS") ? "NSE" : "US"),
+    };
+
+    try {
+      const saved = await api.addToWatchlist(token, item);
+      setWatchlist((prev) => [saved, ...prev.filter((p) => p.ticker !== saved.ticker)]);
+      notify("success", `Added ${saved.name} to Watchlist.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Could not save to watchlist."
+      );
     }
   };
 
-  const handleRemoveFromWatchlist = (ticker: string) => {
-    setWatchlist((prev) => prev.filter((w) => w.ticker !== ticker));
+  const confirmAndRemoveWatchlist = async () => {
+    if (!confirmRemoveItem || !token) return;
+    const target = confirmRemoveItem;
+    setConfirmRemoveItem(null);
+    try {
+      await api.removeFromWatchlist(token, target.ticker);
+      setWatchlist((prev) => prev.filter((w) => w.ticker !== target.ticker));
+      notify("info", `Removed ${target.name} from Watchlist.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Failed to remove from watchlist."
+      );
+    }
+  };
+
+  const handleExportReport = () => {
+    if (!market) return;
+    const payload = {
+      exported_at: new Date().toISOString(),
+      market,
+      prediction,
+      advisor,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `StockSense_${market.ticker}_${market.last_updated}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify("success", `Exported ${market.ticker} research report.`);
   };
 
   const scrollToSection = (id: string) => {
@@ -169,7 +265,7 @@ export default function App() {
     return (
       <SlidesView
         onBack={() => setShowSlides(false)}
-        backLabel={user ? "Back to Stock Explorer" : "Back to Login"}
+        backLabel={user ? "Back to Dashboard" : "Back to Login"}
       />
     );
   }
@@ -204,24 +300,38 @@ export default function App() {
         demoMode={demoMode}
         onToggleDemo={handleToggleDemo}
         onOpenSlides={() => setShowSlides(true)}
+        onOpenProfile={() => setShowProfile(true)}
         onLogout={handleLogout}
       />
 
-      <HeroSearch
-        activeTicker={activeTicker}
-        loading={marketLoading}
-        watchlist={watchlist}
-        onSelectCompany={(t) => loadStock(t, demoMode)}
-        onRemoveFromWatchlist={handleRemoveFromWatchlist}
-      />
-
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-10 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
         {demoMode && (
           <div className="border border-amber-400/50 bg-amber-400/10 px-4 py-3 font-mono text-xs text-amber-200">
-            [ DEMO DATA ACTIVE ] Showing sample prices for demonstration. Click
-            "Demo Data" in the top bar to switch back to Live Data.
+            [ DEMO DATA ACTIVE ] Showing simulated sample prices for offline
+            exploration. Click "Demo" in the top bar to switch back to Live
+            Data.
           </div>
         )}
+
+        <LiveDashboard
+          dashboard={dashboard}
+          loading={dashboardLoading}
+          activeTicker={activeTicker}
+          watchlist={watchlist}
+          autoRefresh={autoRefresh}
+          onRefresh={() => loadDashboard(demoMode, true)}
+          onSelectTicker={(t) => {
+            loadStock(t, demoMode);
+            scrollToSection("explorer");
+          }}
+          onRequestRemoveWatchlist={(item) => setConfirmRemoveItem(item)}
+        />
+
+        <HeroSearch
+          activeTicker={activeTicker}
+          loading={marketLoading}
+          onSelectCompany={(t) => loadStock(t, demoMode)}
+        />
 
         {error && (
           <div className="flex items-start gap-3 border border-[#FF4D5A]/50 bg-[#FF4D5A]/10 px-4 py-3.5 text-sm text-[#FF9BA3]">
@@ -240,10 +350,9 @@ export default function App() {
           loading={marketLoading}
           inWatchlist={inWatchlist}
           onToggleWatchlist={handleToggleWatchlist}
+          onExportReport={handleExportReport}
           onPredictClick={() => scrollToSection("prediction")}
           onShouldIBuyClick={() => scrollToSection("advisor")}
-          predictLoading={predictLoading}
-          advisorLoading={advisorLoading}
         />
 
         <PredictionPanel
@@ -257,12 +366,34 @@ export default function App() {
         <RagAssistant
           activeTicker={activeTicker}
           companyName={displayCompanyName}
+          onNotify={notify}
         />
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center font-mono text-[11px] text-[#6E7D73]">
         StockSense AI · Educational & Research Platform · Not Financial Advice
       </footer>
+
+      <ProfileStatusModal
+        open={showProfile}
+        user={user}
+        health={health}
+        autoRefresh={autoRefresh}
+        onToggleAutoRefresh={() => setAutoRefresh((v) => !v)}
+        onClose={() => setShowProfile(false)}
+        onLogout={handleLogout}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmRemoveItem)}
+        title="Remove from Watchlist?"
+        message={`Remove ${confirmRemoveItem?.name} (${confirmRemoveItem?.ticker}) from your saved watchlist?`}
+        confirmLabel="Remove"
+        onConfirm={confirmAndRemoveWatchlist}
+        onCancel={() => setConfirmRemoveItem(null)}
+      />
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 }

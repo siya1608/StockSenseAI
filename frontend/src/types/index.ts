@@ -1,3 +1,5 @@
+export type DataFreshness = "LIVE" | "DELAYED" | "HISTORICAL" | "DEMO";
+
 export interface PricePoint {
   date: string;
   open: number;
@@ -9,6 +11,8 @@ export interface PricePoint {
   sma_50: number | null;
   ema_12: number | null;
   ema_26: number | null;
+  bb_upper: number | null;
+  bb_lower: number | null;
   rsi_14: number | null;
   macd: number | null;
   macd_signal: number | null;
@@ -25,6 +29,11 @@ export interface TechnicalSummary {
   sma_50: number | null;
   ema_12: number | null;
   ema_26: number | null;
+  bb_upper: number | null;
+  bb_lower: number | null;
+  volatility_20d_pct: number | null;
+  volume_ratio_20: number | null;
+  volume_trend: string;
   trend_summary: string;
 }
 
@@ -54,10 +63,16 @@ export interface MarketIntelligenceResponse {
   currency: string;
   is_demo: boolean;
   data_source: string;
+  data_freshness: DataFreshness;
+  provider_note: string | null;
   latest_price: number;
+  open_price: number;
+  high_price: number;
+  low_price: number;
   previous_close: number;
   price_change: number;
   price_change_pct: number;
+  volume: number;
   last_updated: string;
   market_overview: string;
   technicals: TechnicalSummary;
@@ -72,6 +87,9 @@ export interface HorizonPrediction {
   prob_up: number;
   prob_down: number;
   direction: "UP" | "DOWN";
+  is_calibrated: boolean;
+  calibration_note: string;
+  brier_score: number | null;
   uncertainty_band_pct: number;
   backtest_directional_accuracy: number;
   backtest_mae_pct: number;
@@ -80,14 +98,25 @@ export interface HorizonPrediction {
   test_samples: number;
 }
 
+export interface HistoricalFacts {
+  last_5d_return_pct: number | null;
+  last_20d_return_pct: number | null;
+  volatility_20d_pct: number | null;
+  volume_vs_avg: number | null;
+  rsi_14: number | null;
+}
+
 export interface PredictionResponse {
   ticker: string;
   is_demo: boolean;
   data_source: string;
+  data_freshness: DataFreshness;
   current_price: number;
   model_type: string;
   feature_count: number;
   chronological_split_info: string;
+  historical_facts: HistoricalFacts;
+  key_factors: string[];
   disclaimer: string;
   horizons: HorizonPrediction[];
 }
@@ -144,6 +173,7 @@ export interface HealthStatus {
   status: string;
   app: string;
   gemini_configured: boolean;
+  indian_stock_api_configured: boolean;
   database_backend: string;
   finnhub_configured: boolean;
 }
@@ -163,4 +193,36 @@ export interface CompanyOption {
   name: string;
   ticker: string;
   market: string;
+}
+
+export interface DashboardQuote {
+  ticker: string;
+  name: string;
+  price: number;
+  change: number;
+  change_pct: number;
+  volume: number;
+  currency: string;
+  data_source: string;
+  data_freshness: DataFreshness;
+}
+
+export interface MarketStatusInfo {
+  status: "OPEN" | "CLOSED";
+  exchange: string;
+  hours: string;
+  ist_time: string;
+  source: string;
+}
+
+export interface DashboardResponse {
+  sensex: DashboardQuote | null;
+  nifty50: DashboardQuote | null;
+  market_status: MarketStatusInfo;
+  top_gainers: DashboardQuote[];
+  top_losers: DashboardQuote[];
+  most_active: DashboardQuote[];
+  last_updated: string;
+  infoway_status: string;
+  data_freshness_note: string;
 }

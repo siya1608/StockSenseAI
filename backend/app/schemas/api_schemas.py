@@ -13,6 +13,8 @@ class PricePoint(BaseModel):
     sma_50: Optional[float] = None
     ema_12: Optional[float] = None
     ema_26: Optional[float] = None
+    bb_upper: Optional[float] = None
+    bb_lower: Optional[float] = None
     rsi_14: Optional[float] = None
     macd: Optional[float] = None
     macd_signal: Optional[float] = None
@@ -29,6 +31,11 @@ class TechnicalSummary(BaseModel):
     sma_50: Optional[float] = None
     ema_12: Optional[float] = None
     ema_26: Optional[float] = None
+    bb_upper: Optional[float] = None
+    bb_lower: Optional[float] = None
+    volatility_20d_pct: Optional[float] = None
+    volume_ratio_20: Optional[float] = None
+    volume_trend: str = "Normal"
     trend_summary: str
 
 
@@ -58,10 +65,16 @@ class MarketIntelligenceResponse(BaseModel):
     currency: str = "USD"
     is_demo: bool = False
     data_source: str
+    data_freshness: Literal["LIVE", "DELAYED", "HISTORICAL", "DEMO"] = "HISTORICAL"
+    provider_note: Optional[str] = None
     latest_price: float
+    open_price: float
+    high_price: float
+    low_price: float
     previous_close: float
     price_change: float
     price_change_pct: float
+    volume: int
     last_updated: str
     market_overview: str
     technicals: TechnicalSummary
@@ -76,6 +89,9 @@ class HorizonPrediction(BaseModel):
     prob_up: float
     prob_down: float
     direction: Literal["UP", "DOWN"]
+    is_calibrated: bool = False
+    calibration_note: str = ""
+    brier_score: Optional[float] = None
     uncertainty_band_pct: float
     backtest_directional_accuracy: float
     backtest_mae_pct: float
@@ -84,14 +100,25 @@ class HorizonPrediction(BaseModel):
     test_samples: int
 
 
+class HistoricalFacts(BaseModel):
+    last_5d_return_pct: Optional[float] = None
+    last_20d_return_pct: Optional[float] = None
+    volatility_20d_pct: Optional[float] = None
+    volume_vs_avg: Optional[float] = None
+    rsi_14: Optional[float] = None
+
+
 class PredictionResponse(BaseModel):
     ticker: str
     is_demo: bool = False
     data_source: str
+    data_freshness: Literal["LIVE", "DELAYED", "HISTORICAL", "DEMO"] = "HISTORICAL"
     current_price: float
     model_type: str
     feature_count: int
     chronological_split_info: str
+    historical_facts: HistoricalFacts
+    key_factors: List[str] = Field(default_factory=list)
     disclaimer: str
     horizons: List[HorizonPrediction]
 
@@ -147,3 +174,35 @@ class PredictionHistoryItem(BaseModel):
     pred_10d_return_pct: Optional[float] = None
     advisor_signal: Optional[str] = None
     created_at: str
+
+
+class DashboardQuote(BaseModel):
+    ticker: str
+    name: str
+    price: float
+    change: float
+    change_pct: float
+    volume: int
+    currency: str = "INR"
+    data_source: str
+    data_freshness: Literal["LIVE", "DELAYED", "HISTORICAL", "DEMO"] = "DELAYED"
+
+
+class MarketStatusInfo(BaseModel):
+    status: Literal["OPEN", "CLOSED"]
+    exchange: str = "NSE / BSE"
+    hours: str = "09:15 - 15:30 IST"
+    ist_time: str
+    source: str
+
+
+class DashboardResponse(BaseModel):
+    sensex: Optional[DashboardQuote] = None
+    nifty50: Optional[DashboardQuote] = None
+    market_status: MarketStatusInfo
+    top_gainers: List[DashboardQuote] = Field(default_factory=list)
+    top_losers: List[DashboardQuote] = Field(default_factory=list)
+    most_active: List[DashboardQuote] = Field(default_factory=list)
+    last_updated: str
+    infoway_status: str
+    data_freshness_note: str

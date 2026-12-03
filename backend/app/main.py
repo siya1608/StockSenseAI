@@ -1,10 +1,16 @@
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import init_db
-from app.routers import advisor, auth, market, rag
+from app.routers import advisor, auth, market, rag, watchlist
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
 settings = get_settings()
 
@@ -17,8 +23,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="StockSense AI API",
-    description="AI-Powered Stock Prediction, Market Intelligence, Explainable Advisor & RAG Assistant",
-    version="1.0.0",
+    description="AI-Powered Stock Prediction, Indian & Global Market Intelligence, Explainable Advisor & RAG Assistant",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -32,6 +38,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(watchlist.router)
 app.include_router(market.router)
 app.include_router(advisor.router)
 app.include_router(rag.router)
@@ -43,6 +50,7 @@ def health_check():
         "status": "ok",
         "app": settings.app_name,
         "gemini_configured": bool(settings.gemini_api_key.strip()),
+        "indian_stock_api_configured": bool(settings.indian_stock_api_key.strip()),
         "database_backend": "postgresql" if settings.database_url.strip() else "sqlite",
         "finnhub_configured": bool(settings.finnhub_api_key.strip()),
     }

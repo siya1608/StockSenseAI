@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     database_url: str = ""
     finnhub_api_key: str = ""
+    indian_stock_api_key: str = ""
+    infoway_base_url: str = "https://data.infoway.io"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     chroma_persist_dir: str = "./data/chroma_db"
     upload_dir: str = "./data/uploads"

@@ -1,22 +1,42 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Tuple
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from app.config import get_settings
 from app.schemas.api_schemas import PricePoint, TechnicalSummary
 from app.services.cache import market_cache
+from app.services.indian_market import (
+    fetch_infoway_kline_and_trade,
+    get_indian_market_status,
+    to_yfinance_indian_code,
+)
 
 
 def _compute_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """Compute SMA, EMA, RSI(14), and MACD(12,26,9) strictly chronologically."""
+    """Compute SMA, EMA, Bollinger Bands, RSI(14), MACD(12,26,9), Volatility, and Volume Ratio."""
     out = df.copy()
     close = out["Close"].astype(float)
+    volume = out["Volume"].astype(float).replace(0.0, np.nan)
 
     out["SMA_20"] = close.rolling(window=20, min_periods=20).mean()
     out["SMA_50"] = close.rolling(window=50, min_periods=50).mean()
     out["EMA_12"] = close.ewm(span=12, adjust=False).mean()
     out["EMA_26"] = close.ewm(span=26, adjust=False).mean()
+
+    # Bollinger Bands (20, 2)
+    bb_std = close.rolling(window=20, min_periods=20).std()
+    out["BB_Upper"] = out["SMA_20"] + (2.0 * bb_std)
+    out["BB_Lower"] = out["SMA_20"] - (2.0 * bb_std)
+
+    # 20-day annualized volatility (%)
+    daily_ret = close.pct_change(1)
+    out["Volatility_20"] = daily_ret.rolling(window=20, min_periods=20).std() * np.sqrt(252) * 100.0
+
+    # Volume vs 20-day average
+    vol_sma20 = volume.rolling(window=20, min_periods=10).mean()
+    out["Volume_Ratio_20"] = volume / vol_sma20
 
     # RSI (14) using Wilder's smoothing
     delta = close.diff()
@@ -52,6 +72,7 @@ def _generate_demo_ohlcv(ticker: str, days: int = 500) -> Tuple[pd.DataFrame, di
     opens = closes * (1.0 + rng.uniform(-0.01, 0.01, size=days))
     volumes = rng.integers(1_500_000, 18_000_000, size=days)
 
+    is_indian = ticker.upper().endswith((".NS", ".BO", ".IN"))
     df = pd.DataFrame(
         {
             "Open": opens,
@@ -64,15 +85,25 @@ def _generate_demo_ohlcv(ticker: str, days: int = 500) -> Tuple[pd.DataFrame, di
     )
     meta = {
         "company_name": f"{ticker.upper()} (Demo Simulation)",
-        "currency": "USD",
+        "currency": "INR" if is_indian else "USD",
         "data_source": "Simulated Sample Data (Demo Mode)",
+        "data_freshness": "DEMO",
+        "provider_note": "Simulated data for offline demonstration only.",
     }
     return df, meta
 
 
+def _is_indian_ticker(ticker: str) -> bool:
+    u = ticker.upper()
+    return u.endswith((".NS", ".BO", ".IN")) or u in {"^BSESN", "^NSEI"}
+
+
 def fetch_market_dataframe(ticker: str, demo: bool = False) -> Tuple[pd.DataFrame, dict]:
-    """Fetch 2y daily OHLCV data and compute technical indicators."""
+    """Fetch 2y daily OHLCV data (Infoway India API first for Indian stocks, then yfinance) and compute indicators."""
     clean_ticker = ticker.strip().upper()
+    if clean_ticker == "TATAMOTORS.NS":
+        clean_ticker = "TMPV.NS"
+
     cache_key = f"{clean_ticker}:demo={demo}"
     if cache_key in market_cache:
         return market_cache[cache_key]
@@ -80,22 +111,35 @@ def fetch_market_dataframe(ticker: str, demo: bool = False) -> Tuple[pd.DataFram
     if demo:
         raw_df, meta = _generate_demo_ohlcv(clean_ticker)
     else:
-        tkr = yf.Ticker(clean_ticker)
+        settings = get_settings()
+        infoway_note = None
+
+        # Try Infoway India API for Indian equities when key is configured
+        if clean_ticker.endswith((".NS", ".BO", ".IN")) and settings.indian_stock_api_key.strip():
+            inf_df, inf_meta, note = fetch_infoway_kline_and_trade(clean_ticker, kline_num=500)
+            if inf_df is not None and inf_meta is not None:
+                enriched_df = _compute_technical_indicators(inf_df)
+                market_cache[cache_key] = (enriched_df, inf_meta)
+                return enriched_df, inf_meta
+            infoway_note = note
+
+        yf_symbol = to_yfinance_indian_code(clean_ticker)
+        tkr = yf.Ticker(yf_symbol)
         raw_df = tkr.history(period="2y", interval="1d", auto_adjust=True)
         if raw_df is None or raw_df.empty or len(raw_df) < 60:
             raise ValueError(
-                f"Insufficient or unavailable market data for ticker '{clean_ticker}'. "
-                "Verify the symbol or enable Demo Mode to explore with sample data."
+                f"Insufficient or unavailable market data for '{clean_ticker}'. "
+                "Verify the ticker symbol or enable Demo Data."
             )
         raw_df = raw_df[["Open", "High", "Low", "Close", "Volume"]].dropna()
         if len(raw_df) < 60:
             raise ValueError(f"Insufficient historical bars for '{clean_ticker}'.")
 
         company_name = clean_ticker
-        currency = "USD"
+        currency = "INR" if _is_indian_ticker(clean_ticker) else "USD"
         try:
             info = tkr.fast_info
-            currency = getattr(info, "currency", None) or "USD"
+            currency = getattr(info, "currency", None) or currency
         except Exception:
             pass
         try:
@@ -104,10 +148,15 @@ def fetch_market_dataframe(ticker: str, demo: bool = False) -> Tuple[pd.DataFram
         except Exception:
             pass
 
+        in_status = get_indian_market_status() if _is_indian_ticker(clean_ticker) else None
+        freshness = "DELAYED" if (in_status and in_status["status"] == "OPEN") else "HISTORICAL"
+
         meta = {
             "company_name": company_name,
             "currency": currency,
-            "data_source": "Yahoo Finance (yfinance)",
+            "data_source": "Yahoo Finance (Delayed/EOD)",
+            "data_freshness": freshness,
+            "provider_note": infoway_note or "Retrieved from Yahoo Finance.",
         }
 
     enriched_df = _compute_technical_indicators(raw_df)
@@ -130,6 +179,10 @@ def build_technical_summary(df: pd.DataFrame) -> TechnicalSummary:
     sma50 = _safe_float(latest.get("SMA_50"))
     ema12 = _safe_float(latest.get("EMA_12"))
     ema26 = _safe_float(latest.get("EMA_26"))
+    bb_upper = _safe_float(latest.get("BB_Upper"))
+    bb_lower = _safe_float(latest.get("BB_Lower"))
+    vol_20 = _safe_float(latest.get("Volatility_20"))
+    vol_ratio = _safe_float(latest.get("Volume_Ratio_20"))
     close = float(latest["Close"])
 
     if rsi is None:
@@ -152,6 +205,15 @@ def build_technical_summary(df: pd.DataFrame) -> TechnicalSummary:
     else:
         macd_trend = "Bearish Crossover (MACD < Signal)"
 
+    if vol_ratio is None:
+        volume_trend = "Normal"
+    elif vol_ratio >= 1.4:
+        volume_trend = f"High Volume ({vol_ratio:.1f}x 20D avg)"
+    elif vol_ratio <= 0.7:
+        volume_trend = f"Low Volume ({vol_ratio:.1f}x 20D avg)"
+    else:
+        volume_trend = f"Normal ({vol_ratio:.1f}x 20D avg)"
+
     trend_parts = []
     if sma20 is not None and sma50 is not None:
         if close > sma20 > sma50:
@@ -173,11 +235,16 @@ def build_technical_summary(df: pd.DataFrame) -> TechnicalSummary:
         sma_50=sma50,
         ema_12=ema12,
         ema_26=ema26,
+        bb_upper=bb_upper,
+        bb_lower=bb_lower,
+        volatility_20d_pct=round(vol_20, 2) if vol_20 is not None else None,
+        volume_ratio_20=round(vol_ratio, 2) if vol_ratio is not None else None,
+        volume_trend=volume_trend,
         trend_summary=" | ".join(trend_parts) if trend_parts else "Insufficient bars for trend",
     )
 
 
-def format_history_points(df: pd.DataFrame, limit: int = 120) -> list[PricePoint]:
+def format_history_points(df: pd.DataFrame, limit: int = 252) -> list[PricePoint]:
     tail_df = df.tail(limit)
     points: list[PricePoint] = []
     for idx, row in tail_df.iterrows():
@@ -194,6 +261,8 @@ def format_history_points(df: pd.DataFrame, limit: int = 120) -> list[PricePoint
                 sma_50=_safe_float(row.get("SMA_50")),
                 ema_12=_safe_float(row.get("EMA_12")),
                 ema_26=_safe_float(row.get("EMA_26")),
+                bb_upper=_safe_float(row.get("BB_Upper")),
+                bb_lower=_safe_float(row.get("BB_Lower")),
                 rsi_14=_safe_float(row.get("RSI_14")),
                 macd=_safe_float(row.get("MACD")),
                 macd_signal=_safe_float(row.get("MACD_Signal")),

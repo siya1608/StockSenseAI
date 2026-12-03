@@ -50,3 +50,14 @@ class UserSession(Base):
     token = Column(String(128), unique=True, index=True, nullable=False)
     user_id = Column(Integer, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class WatchlistItem(Base):
+    __tablename__ = "watchlist_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    ticker = Column(String(32), nullable=False)
+    name = Column(String(120), nullable=False)
+    market = Column(String(24), nullable=False, default="India")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)

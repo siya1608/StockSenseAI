@@ -2,6 +2,7 @@ import type {
   AdvisorResponse,
   AuthResponse,
   CompanyOption,
+  DashboardResponse,
   DocumentInfo,
   HealthStatus,
   MarketIntelligenceResponse,
@@ -18,7 +19,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   if (!res.ok) {
     if (res.status === 405) {
       throw new Error(
-        "Backend API is not reachable at this URL (HTTP 405). If you deployed the frontend to Vercel, set VITE_API_BASE_URL to your FastAPI backend URL, or run locally at http://localhost:5173/."
+        "Backend API is not reachable at this URL (HTTP 405). Set VITE_API_BASE_URL to your FastAPI backend URL or open locally at http://localhost:5173/."
       );
     }
     let detail = `Request failed (${res.status})`;
@@ -41,6 +42,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthStatus>("/api/health"),
+
+  getDashboard: (demo: boolean) =>
+    request<DashboardResponse>(`/api/dashboard?demo=${demo}`),
 
   searchCompanies: (q = "") =>
     request<CompanyOption[]>(`/api/stocks/search?q=${encodeURIComponent(q)}`),
@@ -69,6 +73,30 @@ export const api = {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
     }),
+
+  getWatchlist: (token: string) =>
+    request<CompanyOption[]>("/api/watchlist", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  addToWatchlist: (token: string, item: CompanyOption) =>
+    request<CompanyOption>("/api/watchlist", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(item),
+    }),
+
+  removeFromWatchlist: (token: string, ticker: string) =>
+    request<{ status: string; ticker: string }>(
+      `/api/watchlist/${encodeURIComponent(ticker)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    ),
 
   getMarketIntelligence: (ticker: string, demo: boolean) =>
     request<MarketIntelligenceResponse>(
