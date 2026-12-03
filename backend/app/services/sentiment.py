@@ -1,3 +1,5 @@
+import json
+import os
 from datetime import datetime, timezone
 from typing import List, Optional
 import httpx
@@ -11,8 +13,60 @@ _finbert_pipeline = None
 _finbert_error: Optional[str] = None
 
 
+def _is_cloud_memory_constrained() -> bool:
+    return (
+        os.environ.get("RENDER", "").lower() == "true"
+        and os.environ.get("FORCE_LOCAL_TORCH", "").lower() != "true"
+    )
+
+
+def _score_headlines_via_llm(titles: List[str], settings) -> Optional[tuple[list[dict], str]]:
+    """Zero-RAM sentiment scoring via Groq or Gemini for 512MB cloud environments."""
+    prompt = (
+        "Classify each financial headline below as 'positive', 'negative', or 'neutral' with a confidence score 0.50-0.99.\n"
+        'Return ONLY valid JSON: {"items": [{"label": "positive"|"negative"|"neutral", "score": 0.85}]}\n\n'
+        f"Headlines ({len(titles)}):\n" + "\n".join(f"{i+1}. {t}" for i, t in enumerate(titles))
+    )
+    if settings.effective_groq_key:
+        try:
+            from app.services.groq_client import call_groq_json
+
+            res = call_groq_json(prompt, max_tokens=600)
+            items = res.get("items") or []
+            if len(items) == len(titles):
+                return items, f"Groq ({settings.groq_model})"
+        except Exception:
+            pass
+
+    if settings.gemini_api_key.strip():
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=settings.gemini_api_key.strip())
+            resp = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.0,
+                ),
+            )
+            data = json.loads(resp.text)
+            items = data.get("items") or []
+            if len(items) == len(titles):
+                return items, settings.gemini_model
+        except Exception:
+            pass
+
+    return None
+
+
 def _get_finbert():
     global _finbert_pipeline, _finbert_error
+    if _is_cloud_memory_constrained():
+        _finbert_error = "Disabled on 512MB cloud tier"
+        return None
     if _finbert_pipeline is not None:
         return _finbert_pipeline
     if _finbert_error is not None:
@@ -162,31 +216,39 @@ def analyze_news_sentiment(ticker: str, demo: bool = False) -> SentimentOverview
         sentiment_cache[cache_key] = overview
         return overview
 
-    finbert = _get_finbert()
-    if finbert is None:
-        articles = [
-            NewsItem(
-                title=a["title"],
-                publisher=a["publisher"],
-                link=a["link"],
-                published_at=a["published_at"],
-                sentiment_label="unavailable",
-                sentiment_score=None,
-            )
-            for a in raw_articles
-        ]
-        overview = SentimentOverview(
-            model_used=settings.finbert_model,
-            status=f"FinBERT unavailable ({_finbert_error or 'model load failed'}). Headlines shown without scores.",
-            overall_label="unavailable",
-            average_score=None,
-            articles=articles,
-        )
-        sentiment_cache[cache_key] = overview
-        return overview
-
     titles = [a["title"] for a in raw_articles]
-    preds = finbert(titles)
+    finbert = _get_finbert()
+    model_label = settings.finbert_model
+    status_label = "FinBERT active"
+
+    if finbert is not None:
+        preds = finbert(titles)
+    else:
+        llm_res = _score_headlines_via_llm(titles, settings)
+        if llm_res is not None:
+            preds, model_label = llm_res
+            status_label = f"Cloud LLM Sentiment ({model_label})"
+        else:
+            articles = [
+                NewsItem(
+                    title=a["title"],
+                    publisher=a["publisher"],
+                    link=a["link"],
+                    published_at=a["published_at"],
+                    sentiment_label="unavailable",
+                    sentiment_score=None,
+                )
+                for a in raw_articles
+            ]
+            overview = SentimentOverview(
+                model_used=settings.finbert_model,
+                status=f"Sentiment unavailable ({_finbert_error or 'model load failed'}). Headlines shown without scores.",
+                overall_label="unavailable",
+                average_score=None,
+                articles=articles,
+            )
+            sentiment_cache[cache_key] = overview
+            return overview
 
     pos_c = neg_c = neu_c = 0
     signed_scores = []
@@ -226,8 +288,8 @@ def analyze_news_sentiment(ticker: str, demo: bool = False) -> SentimentOverview
         overall = "neutral"
 
     overview = SentimentOverview(
-        model_used=settings.finbert_model,
-        status="FinBERT active",
+        model_used=model_label,
+        status=status_label,
         overall_label=overall,  # type: ignore[arg-type]
         average_score=round(avg, 3),
         positive_count=pos_c,

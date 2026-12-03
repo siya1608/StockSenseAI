@@ -15,6 +15,35 @@ _embedder = None
 _chroma_client = None
 
 
+def _use_cloud_embeddings() -> bool:
+    settings = get_settings()
+    return (
+        os.environ.get("RENDER", "").lower() == "true"
+        and os.environ.get("FORCE_LOCAL_TORCH", "").lower() != "true"
+        and bool(settings.gemini_api_key.strip())
+    )
+
+
+def _embed_texts(texts: List[str]) -> List[List[float]]:
+    settings = get_settings()
+    if _use_cloud_embeddings():
+        from google import genai
+
+        client = genai.Client(api_key=settings.gemini_api_key.strip())
+        out: List[List[float]] = []
+        # Embed in batches of 50
+        for i in range(0, len(texts), 50):
+            res = client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=texts[i : i + 50],
+            )
+            out.extend([list(e.values) for e in res.embeddings])
+        return out
+
+    embedder = _get_embedder()
+    return embedder.encode(texts, normalize_embeddings=True).tolist()
+
+
 def _get_embedder():
     global _embedder
     if _embedder is None:
@@ -31,8 +60,13 @@ def _get_collection():
     os.makedirs(settings.chroma_persist_dir, exist_ok=True)
     if _chroma_client is None:
         _chroma_client = chromadb.PersistentClient(path=settings.chroma_persist_dir)
+    col_name = (
+        "stocksense_financial_docs_gemini"
+        if _use_cloud_embeddings()
+        else "stocksense_financial_docs"
+    )
     return _chroma_client.get_or_create_collection(
-        name="stocksense_financial_docs",
+        name=col_name,
         metadata={"hnsw:space": "cosine"},
     )
 
@@ -89,8 +123,7 @@ def ingest_pdf_document(
             "No extractable text found in the PDF. Scanned image-only PDFs are not supported without OCR."
         )
 
-    embedder = _get_embedder()
-    embeddings = embedder.encode(chunks_text, normalize_embeddings=True).tolist()
+    embeddings = _embed_texts(chunks_text)
 
     collection = _get_collection()
     # Add in batches of 100 to avoid Chroma batch size limits
@@ -171,8 +204,7 @@ def answer_rag_question(
     context_blocks: List[str] = []
 
     if doc_count > 0:
-        embedder = _get_embedder()
-        q_emb = embedder.encode([question], normalize_embeddings=True).tolist()
+        q_emb = _embed_texts([question])
         where_clause = None
         if ticker_filter and ticker_filter.strip():
             # Check if any documents have this ticker_hint before filtering strictly
