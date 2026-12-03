@@ -120,13 +120,16 @@ export default function App() {
     setAdvisorLoading(true);
 
     try {
-      const [mktRes, predRes, advRes] = await Promise.all([
-        api.getMarketIntelligence(clean, useDemo),
-        api.getPredictions(clean, useDemo),
-        api.getAdvisor(clean, useDemo),
-      ]);
+      // Run sequentially so backend caches (market -> predict -> advisor) warm cleanly without concurrent memory spikes
+      const mktRes = await api.getMarketIntelligence(clean, useDemo);
       setMarket(mktRes);
+      setMarketLoading(false);
+
+      const predRes = await api.getPredictions(clean, useDemo);
       setPrediction(predRes);
+      setPredictLoading(false);
+
+      const advRes = await api.getAdvisor(clean, useDemo);
       setAdvisor(advRes);
     } catch (err) {
       setError(

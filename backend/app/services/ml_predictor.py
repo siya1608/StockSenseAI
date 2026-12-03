@@ -101,7 +101,7 @@ def _make_xgb_classifier() -> XGBClassifier:
         colsample_bytree=0.85,
         eval_metric="logloss",
         random_state=42,
-        n_jobs=2,
+        n_jobs=1,
     )
 
 
@@ -113,7 +113,7 @@ def _make_xgb_regressor() -> XGBRegressor:
         subsample=0.85,
         colsample_bytree=0.85,
         random_state=42,
-        n_jobs=2,
+        n_jobs=1,
     )
 
 

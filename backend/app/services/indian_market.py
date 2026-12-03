@@ -224,12 +224,13 @@ def fetch_infoway_kline_and_trade(
             if pd.Timestamp(tick_date) >= df.index[-1]:
                 df.iloc[-1, df.columns.get_loc("Close")] = live_price
 
-    # Resolve friendly company name from Infoway symbol catalog
-    company_name = code[:-3]
-    for item in get_infoway_indian_symbols():
-        if item["infoway_symbol"] == code:
-            company_name = item["name"]
-            break
+    # Resolve friendly company name without triggering a 2MB symbol-list download
+    company_name = "Reliance Industries Limited" if code == "RELIANCE.IN" else code[:-3]
+    if "stock_in" in infoway_symbols_cache:
+        for item in infoway_symbols_cache["stock_in"]:
+            if item["infoway_symbol"] == code:
+                company_name = item["name"]
+                break
 
     meta = {
         "company_name": company_name,
