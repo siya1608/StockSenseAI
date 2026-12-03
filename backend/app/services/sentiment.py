@@ -14,10 +14,11 @@ _finbert_error: Optional[str] = None
 
 
 def _is_cloud_memory_constrained() -> bool:
-    return (
-        os.environ.get("RENDER", "").lower() == "true"
-        and os.environ.get("FORCE_LOCAL_TORCH", "").lower() != "true"
+    is_render = any(
+        os.environ.get(k)
+        for k in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL", "RENDER_INSTANCE_ID")
     )
+    return is_render and os.environ.get("FORCE_LOCAL_TORCH", "").lower() != "true"
 
 
 def _score_headlines_via_llm(titles: List[str], settings) -> Optional[tuple[list[dict], str]]:

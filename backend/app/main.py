@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -54,4 +55,8 @@ def health_check():
         "indian_stock_api_configured": bool(settings.indian_stock_api_key.strip()),
         "database_backend": "postgresql" if settings.database_url.strip() else "sqlite",
         "finnhub_configured": bool(settings.finnhub_api_key.strip()),
+        "cloud_mode": any(
+            os.environ.get(k)
+            for k in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL", "RENDER_INSTANCE_ID")
+        ),
     }

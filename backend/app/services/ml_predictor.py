@@ -1,3 +1,4 @@
+import gc
 from typing import List
 import numpy as np
 import pandas as pd
@@ -94,9 +95,9 @@ def _build_feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
 
 def _make_xgb_classifier() -> XGBClassifier:
     return XGBClassifier(
-        n_estimators=120,
+        n_estimators=60,
         max_depth=3,
-        learning_rate=0.05,
+        learning_rate=0.06,
         subsample=0.85,
         colsample_bytree=0.85,
         eval_metric="logloss",
@@ -107,9 +108,9 @@ def _make_xgb_classifier() -> XGBClassifier:
 
 def _make_xgb_regressor() -> XGBRegressor:
     return XGBRegressor(
-        n_estimators=120,
+        n_estimators=60,
         max_depth=3,
-        learning_rate=0.05,
+        learning_rate=0.06,
         subsample=0.85,
         colsample_bytree=0.85,
         random_state=42,
@@ -193,7 +194,7 @@ def run_ml_predictions(ticker: str, demo: bool = False) -> PredictionResponse:
             dir_acc = float(accuracy_score(y_cls_test, np.zeros_like(y_cls_test)))
         else:
             try:
-                tscv = TimeSeriesSplit(n_splits=3)
+                tscv = TimeSeriesSplit(n_splits=2)
                 cls_eval = CalibratedClassifierCV(_make_xgb_classifier(), method="sigmoid", cv=tscv)
                 cls_eval.fit(X_train_s, y_cls_train)
                 y_prob_test = cls_eval.predict_proba(X_test_s)[:, 1]
@@ -239,7 +240,7 @@ def run_ml_predictions(ticker: str, demo: bool = False) -> PredictionResponse:
             prob_up = 0.5
         else:
             try:
-                tscv_full = TimeSeriesSplit(n_splits=3)
+                tscv_full = TimeSeriesSplit(n_splits=2)
                 cls_full = CalibratedClassifierCV(_make_xgb_classifier(), method="sigmoid", cv=tscv_full)
                 cls_full.fit(X_full_s, y_cls)
                 probs = cls_full.predict_proba(X_latest_s)[0]
@@ -289,6 +290,7 @@ def run_ml_predictions(ticker: str, demo: bool = False) -> PredictionResponse:
                 test_samples=len(X_test),
             )
         )
+        gc.collect()
 
     result = PredictionResponse(
         ticker=clean_ticker,

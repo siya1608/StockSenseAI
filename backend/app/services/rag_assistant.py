@@ -1,10 +1,7 @@
 import os
 import uuid
 from typing import List, Literal, Optional
-import chromadb
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pydantic import BaseModel
-from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -15,10 +12,17 @@ _embedder = None
 _chroma_client = None
 
 
+def _is_render_cloud() -> bool:
+    return any(
+        os.environ.get(k)
+        for k in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL", "RENDER_INSTANCE_ID")
+    )
+
+
 def _use_cloud_embeddings() -> bool:
     settings = get_settings()
     return (
-        os.environ.get("RENDER", "").lower() == "true"
+        _is_render_cloud()
         and os.environ.get("FORCE_LOCAL_TORCH", "").lower() != "true"
         and bool(settings.gemini_api_key.strip())
     )
@@ -56,6 +60,8 @@ def _get_embedder():
 
 def _get_collection():
     global _chroma_client
+    import chromadb
+
     settings = get_settings()
     os.makedirs(settings.chroma_persist_dir, exist_ok=True)
     if _chroma_client is None:
@@ -84,6 +90,9 @@ def ingest_pdf_document(
     saved_path = os.path.join(settings.upload_dir, f"{doc_id}_{safe_name}")
     with open(saved_path, "wb") as f:
         f.write(file_bytes)
+
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+    from pypdf import PdfReader
 
     reader = PdfReader(saved_path)
     page_count = len(reader.pages)
