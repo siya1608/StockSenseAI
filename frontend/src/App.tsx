@@ -264,6 +264,43 @@ export default function App() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
 
+  const handleRunPrediction = async () => {
+    scrollToSection("prediction");
+    setPredictLoading(true);
+    try {
+      const predRes = await api.getPredictions(activeTicker, demoMode);
+      setPrediction(predRes);
+      notify("success", `Updated future prediction for ${activeTicker}.`);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Failed to run prediction."
+      );
+    } finally {
+      setPredictLoading(false);
+    }
+  };
+
+  const handleRunAdvisor = async () => {
+    scrollToSection("advisor");
+    setAdvisorLoading(true);
+    try {
+      const advRes = await api.getAdvisor(activeTicker, demoMode);
+      setAdvisor(advRes);
+      notify(
+        "success",
+        `AI Advisor signal for ${activeTicker}: ${advRes.signal}`
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Failed to run AI Advisor."
+      );
+    } finally {
+      setAdvisorLoading(false);
+    }
+  };
+
   if (showSlides) {
     return (
       <SlidesView
@@ -354,8 +391,8 @@ export default function App() {
           inWatchlist={inWatchlist}
           onToggleWatchlist={handleToggleWatchlist}
           onExportReport={handleExportReport}
-          onPredictClick={() => scrollToSection("prediction")}
-          onShouldIBuyClick={() => scrollToSection("advisor")}
+          onPredictClick={handleRunPrediction}
+          onShouldIBuyClick={handleRunAdvisor}
         />
 
         <PredictionPanel
@@ -364,7 +401,11 @@ export default function App() {
           currencySymbol={currencySymbol}
         />
 
-        <AdvisorPanel advisor={advisor} loading={advisorLoading} />
+        <AdvisorPanel
+          advisor={advisor}
+          loading={advisorLoading}
+          onReanalyze={handleRunAdvisor}
+        />
 
         <RagAssistant
           activeTicker={activeTicker}
