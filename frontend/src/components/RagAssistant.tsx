@@ -4,6 +4,7 @@ import {
   MessageSquare,
   RotateCcw,
   Send,
+  ShieldAlert,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -212,15 +213,21 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
 
         {/* Right: Simple Chat */}
         <div className="flex flex-col border border-white/10 bg-[#080C0A] p-4 lg:col-span-8">
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-white">
-                <MessageSquare className="h-4 w-4 shrink-0 text-[#22FF66]" />
+          <div className="flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
+              <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-white">
+                <MessageSquare className="h-5 w-5 shrink-0 text-[#22FF66]" />
                 <span>Chat with StockSense AI</span>
               </div>
-              <span className="text-[11px] text-[#7D8C82]/90">
-                Our Predictions, Your Decisions, Your Responsibility.
-              </span>
+
+              <div className="flex items-center gap-2.5 border border-[#22FF66]/75 bg-[#0B1A11] px-4 py-2.5 shadow-[0_0_18px_rgba(34,255,102,0.12)]">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-[#22FF66]" />
+                <p className="font-display text-sm font-bold tracking-wide text-white sm:text-base">
+                  <span className="text-[#22FF66]">Our Predictions,</span>{" "}
+                  Your Decisions,{" "}
+                  <span className="text-[#22FF66]">Your Responsibility.</span>
+                </p>
+              </div>
             </div>
             {messages.length > 0 && (
               <button
