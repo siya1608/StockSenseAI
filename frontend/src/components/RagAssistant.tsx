@@ -212,10 +212,15 @@ export const RagAssistant: React.FC<RagAssistantProps> = ({
 
         {/* Right: Simple Chat */}
         <div className="flex flex-col border border-white/10 bg-[#080C0A] p-4 lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-white">
-              <MessageSquare className="h-4 w-4 text-[#22FF66]" />
-              Chat with StockSense AI
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-white">
+                <MessageSquare className="h-4 w-4 shrink-0 text-[#22FF66]" />
+                <span>Chat with StockSense AI</span>
+              </div>
+              <span className="text-[11px] text-[#7D8C82]/90">
+                Our Predictions, Your Decisions, Your Responsibility.
+              </span>
             </div>
             {messages.length > 0 && (
               <button
